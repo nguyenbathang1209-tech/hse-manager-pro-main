@@ -1,5 +1,6 @@
 import React from 'react';
-import { Bell, User, LogOut } from 'lucide-react';
+import { Bell, User, LogOut, Settings } from 'lucide-react';
+import { Link } from 'wouter';
 
 interface HeaderProps {
   title: string;
@@ -21,6 +22,13 @@ export const Header: React.FC<HeaderProps> = ({ title, description }) => {
             <Bell className="w-5 h-5" />
             <span className="absolute top-1 right-1 w-2 h-2 bg-red-500 rounded-full"></span>
           </button>
+
+          {/* AI Settings */}
+          <Link href="/settings/ai">
+            <button className="p-2 text-gray-600 hover:bg-blue-50 hover:text-blue-600 rounded-lg transition-colors">
+              <Settings className="w-5 h-5" />
+            </button>
+          </Link>
 
           {/* User Menu */}
           <div className="flex items-center gap-3 pl-4 border-l border-gray-200">

@@ -1,4 +1,5 @@
-import { int, mysqlEnum, mysqlTable, text, timestamp, varchar, decimal, boolean } from "drizzle-orm/mysql-core";
+import { int, text, timestamp, varchar, integer, sqliteTable } from "drizzle-orm/sqlite-core";
+import { mysqlTable, mysqlEnum } from "drizzle-orm/mysql-core";
 import { relations } from "drizzle-orm";
 
 /**
@@ -6,25 +7,44 @@ import { relations } from "drizzle-orm";
  * Extend this file with additional tables as your product grows.
  * Columns use camelCase to match both database fields and generated types.
  */
-export const users = mysqlTable("users", {
+export const users = sqliteTable("users", {
   /**
    * Surrogate primary key. Auto-incremented numeric value managed by the database.
    * Use this for relations between tables.
    */
-  id: int("id").autoincrement().primaryKey(),
+  id: integer("id").primaryKey({ autoIncrement: true }),
   /** Manus OAuth identifier (openId) returned from the OAuth callback. Unique per user. */
-  openId: varchar("openId", { length: 64 }).notNull().unique(),
+  openId: text("openId").notNull().unique(),
   name: text("name"),
-  email: varchar("email", { length: 320 }),
-  loginMethod: varchar("loginMethod", { length: 64 }),
-  role: mysqlEnum("role", ["worker", "supervisor", "hse_manager"]).default("worker").notNull(),
-  createdAt: timestamp("createdAt").defaultNow().notNull(),
-  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
-  lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),
+  email: text("email"),
+  loginMethod: text("loginMethod"),
+  role: text("role").default("employee").notNull(), // "manager" | "supervisor" | "employee"
+  department: text("department"),
+  supervisorId: integer("supervisorId"),
+  createdAt: integer("createdAt", { mode: "timestamp" }).defaultNow().notNull(),
+  updatedAt: integer("updatedAt", { mode: "timestamp" }).defaultNow().onUpdateNow().notNull(),
+  lastSignedIn: integer("lastSignedIn", { mode: "timestamp" }).defaultNow().notNull(),
 });
 
 export type User = typeof users.$inferSelect;
 export type InsertUser = typeof users.$inferInsert;
+export type UserRole = "manager" | "supervisor" | "employee";
+
+/**
+ * AI Settings table - Store Ollama/OpenRouter configuration
+ */
+export const aiSettings = sqliteTable("ai_settings", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  provider: text("provider").default("ollama").notNull(), // "ollama" | "openrouter"
+  model: text("model").notNull(),
+  apiKey: text("apiKey"),
+  baseUrl: text("baseUrl"),
+  createdAt: integer("createdAt", { mode: "timestamp" }).defaultNow().notNull(),
+  updatedAt: integer("updatedAt", { mode: "timestamp" }).defaultNow().onUpdateNow().notNull(),
+});
+
+export type AISettings = typeof aiSettings.$inferSelect;
+export type InsertAISettings = typeof aiSettings.$inferInsert;
 
 /**
  * Incidents table - Track all incidents, accidents, near misses, unsafe acts/conditions
@@ -534,6 +554,122 @@ export const hseCategoriesRelations = relations(hseCategories, ({ one }) => ({
 export const isoComplianceRelations = relations(isoCompliance, ({ one }) => ({
   responsible: one(users, {
     fields: [isoCompliance.responsible],
+    references: [users.id],
+  }),
+}));
+
+/**
+ * Attachments table - File management for all modules
+ */
+export const attachments = mysqlTable("attachments", {
+  id: int("id").autoincrement().primaryKey(),
+  moduleType: varchar("moduleType", { length: 50 }).notNull(), // "incident", "risk", "action", "training", "inspection"
+  moduleId: int("moduleId").notNull(),
+  fileName: varchar("fileName", { length: 255 }).notNull(),
+  filePath: text("filePath").notNull(), // S3/cloud storage URL
+  fileSize: int("fileSize"), // bytes
+  mimeType: varchar("mimeType", { length: 100 }),
+  uploadedBy: int("uploadedBy").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type Attachment = typeof attachments.$inferSelect;
+export type InsertAttachment = typeof attachments.$inferInsert;
+
+export const attachmentsRelations = relations(attachments, ({ one }) => ({
+  uploader: one(users, {
+    fields: [attachments.uploadedBy],
+    references: [users.id],
+  }),
+}));
+
+/**
+ * Reminders table - AI-generated reminders and task scheduling
+ */
+export const reminders = mysqlTable("reminders", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  title: text("title").notNull(),
+  description: text("description"),
+  dueDate: timestamp("dueDate").notNull(),
+  frequency: varchar("frequency", { length: 50 }), // "once", "daily", "weekly", "monthly"
+  day: varchar("day", { length: 20 }), // For weekly: "monday", "friday", etc.
+  time: varchar("time", { length: 8 }), // HH:mm format
+  source: varchar("source", { length: 50 }).default("ai"), // "ai", "manual", "system"
+  status: mysqlEnum("status", ["active", "completed", "dismissed", "archived"]).default("active").notNull(),
+  notificationSent: boolean("notificationSent").default(false),
+  createdBy: int("createdBy"),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type Reminder = typeof reminders.$inferSelect;
+export type InsertReminder = typeof reminders.$inferInsert;
+
+/**
+ * SOP Documents table - Standard Operating Procedures created by AI
+ */
+export const sopDocuments = mysqlTable("sop_documents", {
+  id: int("id").autoincrement().primaryKey(),
+  code: varchar("code", { length: 50 }).notNull().unique(),
+  title: text("title").notNull(),
+  content: text("content"), // Markdown or HTML content
+  category: varchar("category", { length: 100 }).notNull(), // "safety", "procedure", "emergency", etc.
+  department: varchar("department", { length: 100 }), // Department/Area
+  version: varchar("version", { length: 20 }).default("1.0"),
+  status: mysqlEnum("status", ["draft", "active", "archived"]).default("draft").notNull(),
+  lastReviewDate: timestamp("lastReviewDate"),
+  nextReviewDate: timestamp("nextReviewDate"),
+  createdBy: int("createdBy").notNull(),
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+  updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
+});
+
+export type SOPDocument = typeof sopDocuments.$inferSelect;
+export type InsertSOPDocument = typeof sopDocuments.$inferInsert;
+
+/**
+ * AI Commands Log table - Track all AI-executed commands
+ */
+export const aiCommandsLog = mysqlTable("ai_commands_log", {
+  id: int("id").autoincrement().primaryKey(),
+  userId: int("userId").notNull(),
+  userMessage: text("userMessage").notNull(),
+  intent: varchar("intent", { length: 100 }).notNull(), // "create_reminder", "create_sop", "create_action", etc.
+  requestJson: text("requestJson"), // Full JSON request from Ollama
+  responseJson: text("responseJson"), // Full JSON response from Ollama
+  actionExecuted: boolean("actionExecuted").default(false),
+  actionType: varchar("actionType", { length: 100 }), // What action was executed
+  actionResult: text("actionResult"), // Result of execution
+  status: mysqlEnum("status", ["success", "partial", "failed"]).default("success").notNull(),
+  errorMessage: text("errorMessage"),
+  executionTime: int("executionTime"), // milliseconds
+  createdAt: timestamp("createdAt").defaultNow().notNull(),
+});
+
+export type AICommandsLog = typeof aiCommandsLog.$inferSelect;
+export type InsertAICommandsLog = typeof aiCommandsLog.$inferInsert;
+
+/**
+ * Relations for new tables
+ */
+export const remindersRelations = relations(reminders, ({ one }) => ({
+  user: one(users, {
+    fields: [reminders.userId],
+    references: [users.id],
+  }),
+}));
+
+export const sopDocumentsRelations = relations(sopDocuments, ({ one }) => ({
+  creator: one(users, {
+    fields: [sopDocuments.createdBy],
+    references: [users.id],
+  }),
+}));
+
+export const aiCommandsLogRelations = relations(aiCommandsLog, ({ one }) => ({
+  user: one(users, {
+    fields: [aiCommandsLog.userId],
     references: [users.id],
   }),
 }));

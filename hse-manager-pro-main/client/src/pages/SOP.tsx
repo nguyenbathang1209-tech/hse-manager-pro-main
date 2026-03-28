@@ -1,13 +1,73 @@
 import React, { useState } from 'react';
 import { Header } from '@/components/Header';
 import { Badge } from '@/components/Badge';
+import { Button } from '@/components/ui/button';
 import { useData } from '@/contexts/DataContext';
-import { Plus, Search, Download, Trash2, FileText } from 'lucide-react';
+import { Plus, Search, Download, Trash2, FileText, Edit2 } from 'lucide-react';
+import { toast } from 'sonner';
+
+interface SOPForm {
+  title: string;
+  content: string;
+  category: string;
+  department: string;
+  regulationId?: number;
+  file?: File;
+}
 
 export default function SOP() {
   const { data } = useData();
   const [searchTerm, setSearchTerm] = useState('');
   const [filterStatus, setFilterStatus] = useState<string>('all');
+  const [showForm, setShowForm] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [form, setForm] = useState<SOPForm>({
+    title: '',
+    content: '',
+    category: 'procedure',
+    department: '',
+  });
+
+  const handleAddSOP = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!form.title || !form.content) {
+      toast.error('Vui lòng điền tiêu đề và nội dung');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      const formData = new FormData();
+      formData.append('title', form.title);
+      formData.append('content', form.content);
+      formData.append('category', form.category);
+      formData.append('department', form.department);
+      if (form.regulationId) {
+        formData.append('regulationId', form.regulationId.toString());
+      }
+      if (form.file) {
+        formData.append('file', form.file);
+      }
+
+      const res = await fetch('/api/sop', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!res.ok) {
+        throw new Error('Failed to create SOP');
+      }
+
+      toast.success('✅ SOP tạo thành công');
+      setForm({ title: '', content: '', category: 'procedure', department: '' });
+      setShowForm(false);
+      window.location.reload();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Lỗi khi tạo SOP');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   // Filter SOPs
   const filteredSOPs = data.sops.filter((sop) => {

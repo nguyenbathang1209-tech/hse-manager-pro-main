@@ -9,7 +9,6 @@ export function LanguageSwitcher() {
   const handleLanguageChange = (lang: Language) => {
     setLanguage(lang);
     setIsOpen(false);
-    // Trigger re-render by dispatching custom event
     window.dispatchEvent(new CustomEvent('languageChanged', { detail: { language: lang } }));
   };
 
@@ -44,3 +43,4 @@ export function LanguageSwitcher() {
     </div>
   );
 }
+

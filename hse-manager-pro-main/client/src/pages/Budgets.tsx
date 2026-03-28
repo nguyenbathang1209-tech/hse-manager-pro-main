@@ -14,9 +14,11 @@ export default function Budgets() {
     fiscalYear: new Date().getFullYear().toString(),
   });
 
-  const { data: budgets, refetch } = trpc.budgets.list.useQuery({
-    fiscalYear: formData.fiscalYear,
-  });
+  const { data: budgetsData, refetch } = trpc.budgets.list.useQuery(
+    { fiscalYear: formData.fiscalYear },
+    { enabled: true }
+  );
+  const budgets = budgetsData?.data || [];
 
   const createMutation = trpc.budgets.create.useMutation({
     onSuccess: () => {
@@ -39,10 +41,11 @@ export default function Budgets() {
       plannedAmount: formData.plannedAmount,
       fiscalYear: formData.fiscalYear,
     });
+    refetch();
   };
 
-  const totalPlanned = budgets?.data?.reduce((sum: number, b: any) => sum + parseFloat(b.plannedAmount), 0) || 0;
-  const totalActual = budgets?.data?.reduce((sum: number, b: any) => sum + parseFloat(b.actualAmount), 0) || 0;
+  const totalPlanned = budgets?.reduce((sum: number, b: any) => sum + parseFloat(b.plannedAmount), 0) || 0;
+  const totalActual = budgets?.reduce((sum: number, b: any) => sum + parseFloat(b.actualAmount), 0) || 0;
 
   return (
     <div className="space-y-6">
@@ -129,11 +132,11 @@ export default function Budgets() {
       {/* Budgets List */}
       <div className="space-y-4">
         <h2 className="text-xl font-semibold">Budget Items</h2>
-        {!budgets?.data?.length ? (
+        {!budgets.length ? (
           <div className="text-center py-8 text-gray-500">No budgets found</div>
         ) : (
           <div className="grid gap-4">
-            {budgets?.data?.map((budget: any) => {
+            {budgets.map((budget: any) => {
               const planned = parseFloat(budget.plannedAmount);
               const actual = parseFloat(budget.actualAmount);
               const percentage = (actual / planned) * 100;

@@ -21,11 +21,12 @@ import {
 } from "@/components/ui/sidebar";
 import { getLoginUrl } from "@/const";
 import { useIsMobile } from "@/hooks/useMobile";
-import { LayoutDashboard, LogOut, PanelLeft, Users } from "lucide-react";
+import { LayoutDashboard, LogOut, PanelLeft, Users, Sparkles } from "lucide-react";
 import { CSSProperties, useEffect, useRef, useState } from "react";
 import { useLocation } from "wouter";
 import { DashboardLayoutSkeleton } from './DashboardLayoutSkeleton';
 import { Button } from "./ui/button";
+import { AICommandAssistant } from "./AICommandAssistant";
 
 const menuItems = [
   { icon: LayoutDashboard, label: "Page 1", path: "/" },
@@ -46,6 +47,7 @@ export default function DashboardLayout({
     const saved = localStorage.getItem(SIDEBAR_WIDTH_KEY);
     return saved ? parseInt(saved, 10) : DEFAULT_WIDTH;
   });
+  const [isAIOpen, setIsAIOpen] = useState(false);
   const { loading, user } = useAuth();
 
   useEffect(() => {
@@ -90,9 +92,10 @@ export default function DashboardLayout({
         } as CSSProperties
       }
     >
-      <DashboardLayoutContent setSidebarWidth={setSidebarWidth}>
+      <DashboardLayoutContent setSidebarWidth={setSidebarWidth} isAIOpen={isAIOpen} setIsAIOpen={setIsAIOpen}>
         {children}
       </DashboardLayoutContent>
+      <AICommandAssistant isOpen={isAIOpen} onOpenChange={setIsAIOpen} />
     </SidebarProvider>
   );
 }
@@ -100,11 +103,15 @@ export default function DashboardLayout({
 type DashboardLayoutContentProps = {
   children: React.ReactNode;
   setSidebarWidth: (width: number) => void;
+  isAIOpen: boolean;
+  setIsAIOpen: (open: boolean) => void;
 };
 
 function DashboardLayoutContent({
   children,
   setSidebarWidth,
+  isAIOpen,
+  setIsAIOpen,
 }: DashboardLayoutContentProps) {
   const { user, logout } = useAuth();
   const [location, setLocation] = useLocation();
@@ -255,9 +262,27 @@ function DashboardLayoutContent({
                 </div>
               </div>
             </div>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => setIsAIOpen(true)}
+              className="gap-2"
+            >
+              <Sparkles className="h-4 w-4" />
+              AI
+            </Button>
           </div>
         )}
-        <main className="flex-1 p-4">{children}</main>
+        <main className="flex-1 p-4 relative">{children}
+          <Button
+            size="icon"
+            className="fixed bottom-6 right-6 rounded-full w-14 h-14 bg-purple-600 hover:bg-purple-700 shadow-lg hidden md:flex"
+            onClick={() => setIsAIOpen(true)}
+            title="Open AI Assistant"
+          >
+            <Sparkles className="h-5 w-5" />
+          </Button>
+        </main>
       </SidebarInset>
     </>
   );

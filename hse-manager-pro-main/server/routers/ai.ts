@@ -1,139 +1,201 @@
-import { z } from "zod";
+/**
+ * AI Command Router
+ * tRPC procedures for AI command execution
+ */
+
 import { protectedProcedure, router } from "../_core/trpc";
-import { execSync } from "child_process";
+import { z } from "zod";
+import { callOllama, testOllamaConnection } from "../_core/ollama";
+import { parseIntent, parseDate, normalizeFrequency, normalizeDay } from "../_core/intentParser";
+import {
+  executeCreateReminder,
+  executeCreateSOP,
+  executeCreateAction,
+  executeCreateIncident,
+  executeCreateRisk,
+  executeSearchDocument,
+  logAICommand,
+} from "../_core/actionEngine";
+import { TRPCError } from "@trpc/server";
 
 export const aiRouter = router({
   /**
-   * Analyze incident using Ollama AI to generate root cause and corrective actions
+   * Main AI command endpoint
+   * Accepts user message, sends to Ollama, parses intent, executes action
    */
-  analyzeIncident: protectedProcedure
+  command: protectedProcedure
     .input(
       z.object({
-        title: z.string(),
-        description: z.string(),
-        type: z.string(),
-        severity: z.string(),
+        message: z.string().min(1, "Message is required"),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }: any) => {
+      const userId = ctx.user.id;
+      const userMessage = input.message;
+      const startTime = Date.now();
+
       try {
-        const prompt = `
-You are an HSE (Health, Safety, Environment) expert. Analyze the following incident and provide:
-1. Root cause (using 5-Why method - at least 5 levels)
-2. Suggested corrective actions (3-5 specific actions)
-3. Risk level assessment
+        // Step 1: Call Ollama to parse user intent
+        console.log(`[AI] Processing user message: "${userMessage}"`);
+        
+        const ollamaResponse = await callOllama(userMessage);
+        const requestJson = JSON.stringify({ message: userMessage });
+        const responseJson = JSON.stringify(ollamaResponse);
 
-Incident Information:
-- Title: ${input.title}
-- Description: ${input.description}
-- Type: ${input.type}
-- Severity: ${input.severity}
-
-Provide response in JSON format:
-{
-  "root_cause": "string",
-  "root_cause_analysis": "detailed 5-why analysis",
-  "corrective_actions": ["action1", "action2", "action3"],
-  "risk_assessment": "string",
-  "recommendations": ["rec1", "rec2"]
-}
-`;
-
-        // Call Ollama API
-        const ollamaResponse = execSync(`ollama run llama3 "${prompt.replace(/"/g, '\\"')}"`, {
-          encoding: 'utf8',
-          timeout: 30000, // 30 seconds
-        });
-
-        // Parse JSON response
-        let analysis;
+        // Step 2: Parse and validate intent using raw response as requested
+        let parsed;
         try {
-          // Extract JSON from response
-          const jsonMatch = ollamaResponse.match(/\{[\s\S]*\}/);
-          if (jsonMatch) {
-            analysis = JSON.parse(jsonMatch[0]);
-          } else {
-            throw new Error("No JSON found in response");
-          }
+          const parsedJson = JSON.parse(ollamaResponse.response);
+          parsed = parseIntent(parsedJson);
         } catch (parseError) {
-          // Fallback analysis if parsing fails
-          analysis = {
-            root_cause: "Unable to analyze - please provide more details",
-            root_cause_analysis: "Analysis failed due to parsing error",
-            corrective_actions: [
-              "Review incident details",
-              "Conduct risk assessment",
-              "Implement controls",
-            ],
-            risk_assessment: "Pending detailed analysis",
-            recommendations: ["Consult HSE expert", "Review procedures"],
-          };
+          console.error(`[AI] Failed to parse ollamaResponse.response`, ollamaResponse.response, parseError);
+          throw new TRPCError({ code: "PARSE_ERROR", message: "Invalid JSON from Ollama" });
         }
 
-        return analysis;
+        console.log(`[AI] Parsed Intent:`, JSON.stringify(parsed, null, 2));
+
+        if (!parsed.isValid) {
+          throw new TRPCError({
+            code: "PARSE_ERROR",
+            message: `Invalid command data: ${parsed.errors?.join(", ") || "Unknown error"}`,
+          });
+        }
+
+        console.log(`[AI] Intent: ${parsed.intent}`);
+
+        // Step 3: Execute action based on intent
+        let actionResult;
+
+        switch (parsed.intent) {
+          case "create_reminder": {
+            // Normalize date for reminders
+            const validatedData = {
+              ...parsed.data,
+              dueDate: parseDate(String(parsed.data.dueDate || "tomorrow")),
+              frequency: normalizeFrequency(String(parsed.data.frequency || "once")),
+              day: normalizeDay(String(parsed.data.day || "")),
+            };
+            console.log(`[AI] Executing create_reminder with:`, JSON.stringify(validatedData, null, 2));
+            actionResult = await executeCreateReminder(userId, validatedData);
+            break;
+          }
+
+          case "create_sop":
+            actionResult = await executeCreateSOP(userId, parsed.data);
+            break;
+
+          case "create_action": {
+            const validatedData = {
+              ...parsed.data,
+              dueDate: parseDate(String(parsed.data.dueDate || "tomorrow")),
+            };
+            actionResult = await executeCreateAction(userId, validatedData);
+            break;
+          }
+
+          case "create_incident":
+            actionResult = await executeCreateIncident(userId, parsed.data);
+            break;
+
+          case "create_risk":
+            actionResult = await executeCreateRisk(userId, parsed.data);
+            break;
+
+          case "search_document":
+            actionResult = await executeSearchDocument(userId, parsed.data);
+            break;
+
+          default:
+            throw new TRPCError({
+              code: "BAD_REQUEST",
+              message: `Unsupported intent: ${parsed.intent}`,
+            });
+        }
+
+        // Step 4: Log command execution
+        const executionTime = Date.now() - startTime;
+        await logAICommand(userId, userMessage, parsed.intent, requestJson, responseJson, actionResult, executionTime);
+
+        return {
+          success: actionResult.success,
+          intent: parsed.intent,
+          actionType: actionResult.actionType,
+          result: {
+            ...actionResult.result,
+            executionTime,
+          },
+          message: actionResult.result.message,
+          error: actionResult.error,
+        };
       } catch (error) {
-        console.error("[AI] Analyze incident error:", error);
-        throw new Error("Failed to analyze incident");
+        const executionTime = Date.now() - startTime;
+        console.error("[AI] Error processing command:", error);
+
+        // Log failed command - create a failed result
+        const failedResult = {
+          success: false,
+          actionType: "unknown",
+          result: {},
+          error: error instanceof Error ? error.message : String(error),
+        };
+
+        try {
+          await logAICommand(
+            userId,
+            userMessage,
+            "unknown",
+            JSON.stringify({ message: userMessage }),
+            "",
+            failedResult,
+            executionTime
+          );
+        } catch (logError) {
+          console.error("Failed to log error:", logError);
+        }
+
+        throw new TRPCError({
+          code: "INTERNAL_SERVER_ERROR",
+          message: error instanceof Error ? error.message : "Failed to process AI command",
+        });
       }
     }),
 
   /**
-   * Auto-fill incident form from uploaded file content
+   * Health check - test Ollama connection
    */
-  autoFillIncident: protectedProcedure
+  healthCheck: protectedProcedure.query(async () => {
+    const isConnected = await testOllamaConnection();
+    return {
+      connected: isConnected,
+      status: isConnected ? "Ollama is running and ready" : "Ollama is not responding",
+    };
+  }),
+
+  /**
+   * Get AI command history for user
+   */
+  history: protectedProcedure
     .input(
       z.object({
-        fileContent: z.string(),
+        limit: z.number().default(20),
+        offset: z.number().default(0),
       })
     )
-    .mutation(async ({ input }) => {
-      try {
-        const prompt = `
-Extract incident information from the following text and fill the form fields.
-Return JSON with these fields:
-- title: string
-- description: string
-- type: "near_miss" | "unsafe_act" | "unsafe_condition" | "incident" | "accident"
-- severity: "low" | "medium" | "high" | "critical"
-- location: string (optional)
-- affectedPersons: number (default 0)
-- witnesses: string (optional)
+    .query(async ({ input, ctx }: any) => {
+      const { getDb } = await import("../db");
+      const { aiCommandsLog } = await import("../../drizzle/schema");
+      const { eq } = await import("drizzle-orm");
 
-Text content:
-${input.fileContent}
+      const db = await getDb();
+      if (!db) throw new Error("Database not available");
 
-Respond with valid JSON only.
-`;
+      const records = await db
+        .select()
+        .from(aiCommandsLog)
+        .where(eq(aiCommandsLog.userId, ctx.user.id))
+        .limit(input.limit)
+        .offset(input.offset);
 
-        const ollamaResponse = execSync(`ollama run llama3 "${prompt.replace(/"/g, '\\"')}"`, {
-          encoding: 'utf8',
-          timeout: 30000,
-        });
-
-        let extractedData;
-        try {
-          const jsonMatch = ollamaResponse.match(/\{[\s\S]*\}/);
-          if (jsonMatch) {
-            extractedData = JSON.parse(jsonMatch[0]);
-          } else {
-            throw new Error("No JSON found in response");
-          }
-        } catch (parseError) {
-          extractedData = {
-            title: "Auto-extracted incident",
-            description: input.fileContent.substring(0, 500),
-            type: "incident",
-            severity: "medium",
-            location: "",
-            affectedPersons: 0,
-            witnesses: "",
-          };
-        }
-
-        return extractedData;
-      } catch (error) {
-        console.error("[AI] Auto-fill error:", error);
-        throw new Error("Failed to auto-fill form");
-      }
+      return records;
     }),
 });

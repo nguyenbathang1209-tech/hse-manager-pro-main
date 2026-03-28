@@ -5,10 +5,44 @@
 
 export type Language = 'vi' | 'en' | 'zh';
 
+export const languageFlags: Record<Language, string> = {
+  vi: '🇻🇳',
+  en: '🇬🇧',
+  zh: '🇨🇳'
+};
+
+export const languageNames: Record<Language, string> = {
+  vi: 'Tiếng Việt',
+  en: 'English',
+  zh: '中文'
+};
+
+let currentLanguage: Language = 'vi';
+
+export function setLanguage(lang: Language) {
+  currentLanguage = lang;
+  if (typeof window !== 'undefined') localStorage.setItem('language', lang);
+}
+
+export function getCurrentLanguage(): Language {
+  if (typeof window !== 'undefined') {
+    const stored = localStorage.getItem('language') as Language;
+    if (stored && ['vi', 'en', 'zh'].includes(stored)) {
+      currentLanguage = stored;
+    }
+  }
+  return currentLanguage;
+}
+
+export function t(key: string): string {
+  const lang = getCurrentLanguage();
+  return translations[lang]?.[key] || key;
+}
+
 export const translations: Record<Language, Record<string, string>> = {
   vi: {
     // Navigation
-    'nav.dashboard': 'Dashboard',
+    'nav.dashboard': 'Bảng Điều Khiển',
     'nav.categories': '42 Hạng Mục HSE',
     'nav.incidents': 'Sự cố & Tai nạn',
     'nav.risks': 'Đánh giá Rủi ro',

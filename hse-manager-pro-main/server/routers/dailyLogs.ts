@@ -19,7 +19,7 @@ export const dailyLogsRouter = router({
         unsafeConditions: z.string().optional(), // JSON
       })
     )
-    .mutation(async ({ input, ctx }) => {
+    .mutation(async ({ input, ctx }: any) => {
       const db = await getDb();
       if (!db) throw new Error("Database not available");
 
@@ -60,7 +60,7 @@ export const dailyLogsRouter = router({
       limit: z.number().min(1).max(100).default(50),
       offset: z.number().min(0).default(0),
     }))
-    .query(async ({ input }) => {
+    .query(async ({ input }: any) => {
       const db = await getDb();
       if (!db) return [];
 
@@ -91,7 +91,7 @@ export const dailyLogsRouter = router({
         supervisor: z.number().optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input }: any) => {
       const db = await getDb();
       if (!db) throw new Error("Database not available");
 

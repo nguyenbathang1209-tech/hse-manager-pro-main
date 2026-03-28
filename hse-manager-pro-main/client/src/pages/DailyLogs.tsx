@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState, JSX } from 'react';
 import { Header } from '@/components/Header';
 import { trpc } from '@/lib/trpc';
 import { Plus, Calendar, CheckCircle, AlertTriangle } from 'lucide-react';
@@ -38,7 +38,7 @@ export default function DailyLogs() {
         </div>
 
         <div className="grid gap-6">
-          {logs?.map((log) => (
+          {logs?.map((log: any) => (
             <div key={log.id} className="bg-white rounded-lg shadow p-6">
               <div className="flex items-center justify-between mb-4">
                 <div className="flex items-center gap-4">
