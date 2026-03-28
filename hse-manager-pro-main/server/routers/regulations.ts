@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { protectedProcedure, router } from "../_core/trpc";
+import { managerProcedure, router } from "../_core/trpc";
 import { getDb } from "../db";
 import { regulations } from "../../drizzle/schema";
 import { eq, desc } from "drizzle-orm";
 
 export const regulationsRouter = router({
-  create: protectedProcedure
+  create: managerProcedure
     .input(
       z.object({
         title: z.string().min(1),
@@ -43,7 +43,7 @@ export const regulationsRouter = router({
       }
     }),
 
-  list: protectedProcedure
+  list: managerProcedure
     .input(
       z.object({
         category: z.string().optional(),
@@ -73,7 +73,7 @@ export const regulationsRouter = router({
       }
     }),
 
-  getById: protectedProcedure
+  getById: managerProcedure
     .input(z.object({ id: z.number() }))
     .query(async ({ input }) => {
       try {
@@ -93,7 +93,7 @@ export const regulationsRouter = router({
       }
     }),
 
-  update: protectedProcedure
+  update: managerProcedure
     .input(
       z.object({
         id: z.number(),
@@ -124,7 +124,7 @@ export const regulationsRouter = router({
       }
     }),
 
-  delete: protectedProcedure
+  delete: managerProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       try {

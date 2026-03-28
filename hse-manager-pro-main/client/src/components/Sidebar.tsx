@@ -6,7 +6,6 @@ import {
   BarChart3,
   FileText,
   Clipboard,
-  BookOpen,
   DollarSign,
   Scale,
   CheckSquare,
@@ -19,6 +18,8 @@ import {
   ClipboardList,
   Calendar,
 } from 'lucide-react';
+import { trpc } from '@/lib/trpc';
+import { canShowPath } from '@/lib/rbacUi';
 
 const navigationItems = [
   { path: '/', label: 'Dashboard', icon: Home },
@@ -27,25 +28,25 @@ const navigationItems = [
   { path: '/risks', label: 'Đánh giá Rủi ro', icon: BarChart3 },
   { path: '/actions', label: 'Quản Lý Hành Động', icon: CheckCircle2 },
   { path: '/daily-logs', label: 'Nhật Ký Hàng Ngày', icon: ClipboardList },
-  { path: '/sop', label: 'SOP & Quy trình', icon: FileText },
+  { path: '/documents', label: 'SOP & Tài liệu HSE', icon: FileText },
   { path: '/reports', label: 'Báo cáo HSE', icon: Clipboard },
-  { path: '/documents', label: 'Tài liệu HSE', icon: BookOpen },
   { path: '/hseplans', label: 'Kế Hoạch HSE', icon: Calendar },
-  { path: '/compliance', label: 'Tuân thủ ISO', icon: CheckSquare },
-  { path: '/legal', label: 'Pháp luật', icon: Scale },
-  { path: '/budget', label: 'Ngân sách HSE', icon: DollarSign },
+  { path: '/regulations', label: 'Pháp luật', icon: Scale },
+  { path: '/budgets', label: 'Ngân sách HSE', icon: DollarSign },
   { path: '/inspections', label: 'Thanh tra', icon: ClipboardList },
-  { path: '/training', label: 'Đào tạo', icon: GraduationCap },
+  { path: '/trainings', label: 'Đào tạo', icon: GraduationCap },
   { path: '/audit-trail', label: 'Audit Trail', icon: Activity },
   { path: '/settings', label: 'Cài đặt', icon: Settings },
 ];
 
 export const Sidebar: React.FC = () => {
   const [location] = useLocation();
+  const { data: me } = trpc.auth.me.useQuery(undefined, { retry: false });
+
+  const visible = navigationItems.filter((item) => canShowPath(item.path, me?.role as any));
 
   return (
     <aside className="w-72 bg-gradient-to-b from-emerald-800 to-emerald-900 text-white fixed h-screen overflow-y-auto shadow-lg">
-      {/* Header */}
       <div className="p-6 border-b border-emerald-700">
         <div className="flex items-center gap-3 mb-2">
           <div className="w-10 h-10 bg-white/20 rounded-lg flex items-center justify-center">
@@ -58,14 +59,13 @@ export const Sidebar: React.FC = () => {
         </div>
       </div>
 
-      {/* Navigation */}
       <nav className="p-4 space-y-1">
-        {navigationItems.map((item) => {
+        {visible.map((item) => {
           const Icon = item.icon;
           const isActive = location === item.path;
           return (
             <Link
-              key={item.path}
+              key={`${item.path}-${item.label}`}
               href={item.path}
               className={`flex items-center gap-3 px-4 py-3 rounded-lg transition-all duration-200 block ${
                 isActive
@@ -80,10 +80,9 @@ export const Sidebar: React.FC = () => {
         })}
       </nav>
 
-      {/* Footer */}
       <div className="absolute bottom-0 left-0 right-0 p-4 border-t border-emerald-700 bg-emerald-900/50">
         <p className="text-xs text-emerald-200 text-center">
-          © 2025 HSE Manager Pro
+          © 2026 HSE Manager Pro
         </p>
       </div>
     </aside>

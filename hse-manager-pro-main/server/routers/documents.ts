@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { protectedProcedure, router } from "../_core/trpc";
+import { managerProcedure, protectedProcedure, router } from "../_core/trpc";
 import { getDb } from "../db";
 import { documents } from "../../drizzle/schema";
 import { eq, desc, and } from "drizzle-orm";
@@ -9,7 +9,7 @@ export const documentsRouter = router({
   /**
    * Create document with file upload
    */
-  create: protectedProcedure
+  create: managerProcedure
     .input(
       z.object({
         name: z.string().min(1),
@@ -154,7 +154,7 @@ export const documentsRouter = router({
   /**
    * Update document
    */
-  update: protectedProcedure
+  update: managerProcedure
     .input(
       z.object({
         id: z.number(),
@@ -196,7 +196,7 @@ export const documentsRouter = router({
   /**
    * Delete document
    */
-  delete: protectedProcedure
+  delete: managerProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       try {

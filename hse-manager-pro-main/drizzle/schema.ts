@@ -17,7 +17,9 @@ export const users = mysqlTable("users", {
   name: text("name"),
   email: varchar("email", { length: 320 }),
   loginMethod: varchar("loginMethod", { length: 64 }),
-  role: mysqlEnum("role", ["worker", "supervisor", "hse_manager"]).default("worker").notNull(),
+  role: mysqlEnum("role", ["employee", "supervisor", "manager"]).default("employee").notNull(),
+  /** Nhân viên báo cáo cho supervisor này (để lọc team) */
+  supervisorId: int("supervisorId"),
   createdAt: timestamp("createdAt").defaultNow().notNull(),
   updatedAt: timestamp("updatedAt").defaultNow().onUpdateNow().notNull(),
   lastSignedIn: timestamp("lastSignedIn").defaultNow().notNull(),

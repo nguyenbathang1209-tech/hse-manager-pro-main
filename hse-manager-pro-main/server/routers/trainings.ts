@@ -1,11 +1,11 @@
 import { z } from "zod";
-import { protectedProcedure, router } from "../_core/trpc";
+import { managerProcedure, protectedProcedure, router } from "../_core/trpc";
 import { getDb } from "../db";
 import { trainings, trainingParticipants } from "../../drizzle/schema";
 import { eq, desc } from "drizzle-orm";
 
 export const trainingsRouter = router({
-  create: protectedProcedure
+  create: managerProcedure
     .input(
       z.object({
         name: z.string().min(1),
@@ -93,7 +93,7 @@ export const trainingsRouter = router({
       }
     }),
 
-  addParticipant: protectedProcedure
+  addParticipant: managerProcedure
     .input(
       z.object({
         trainingId: z.number(),
@@ -118,7 +118,7 @@ export const trainingsRouter = router({
       }
     }),
 
-  completeParticipant: protectedProcedure
+  completeParticipant: managerProcedure
     .input(
       z.object({
         participantId: z.number(),
@@ -168,7 +168,7 @@ export const trainingsRouter = router({
       }
     }),
 
-  updateStatus: protectedProcedure
+  updateStatus: managerProcedure
     .input(
       z.object({
         id: z.number(),
@@ -192,7 +192,7 @@ export const trainingsRouter = router({
       }
     }),
 
-  delete: protectedProcedure
+  delete: managerProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       try {

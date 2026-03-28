@@ -1,12 +1,13 @@
-import { router, publicProcedure, protectedProcedure } from "../_core/trpc";
+import { router, checkRole, protectedProcedure, managerProcedure } from "../_core/trpc";
 import { z } from "zod";
 import { getDb } from "../db";
 import { hsePlans, hsePlanActivities } from "../../drizzle/schema";
 import { eq, and } from "drizzle-orm";
-import { TRPCError } from "@trpc/server";
+
+const sm = protectedProcedure.use(checkRole(["supervisor", "manager"]));
 
 export const hsePlansRouter = router({
-  list: publicProcedure.query(async () => {
+  list: sm.query(async () => {
     const db = await getDb();
     if (!db) throw new Error("Database not available");
     const plans = await db.select().from(hsePlans);
@@ -14,7 +15,7 @@ export const hsePlansRouter = router({
     return plans;
   }),
 
-  create: protectedProcedure
+  create: managerProcedure
     .input(
       z.object({
         year: z.number(),
@@ -41,7 +42,7 @@ export const hsePlansRouter = router({
       return { id: (result as any).insertId || 0, code };
     }),
 
-  update: protectedProcedure
+  update: managerProcedure
     .input(
       z.object({
         id: z.number(),
@@ -67,7 +68,7 @@ export const hsePlansRouter = router({
       return { success: true };
     }),
 
-  delete: protectedProcedure
+  delete: managerProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       const db = await getDb();
@@ -77,7 +78,7 @@ export const hsePlansRouter = router({
     }),
 
   // Activities management
-  addActivity: protectedProcedure
+  addActivity: managerProcedure
     .input(
       z.object({
         planId: z.number(),
@@ -104,7 +105,7 @@ export const hsePlansRouter = router({
       return { id: (result as any).insertId || 0 };
     }),
 
-  updateActivity: protectedProcedure
+  updateActivity: managerProcedure
     .input(
       z.object({
         id: z.number(),
@@ -128,7 +129,7 @@ export const hsePlansRouter = router({
       return { success: true };
     }),
 
-  deleteActivity: protectedProcedure
+  deleteActivity: managerProcedure
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       const db = await getDb();

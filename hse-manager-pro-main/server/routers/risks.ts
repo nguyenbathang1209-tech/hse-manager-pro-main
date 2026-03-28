@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { protectedProcedure, router } from "../_core/trpc";
+import { checkRole, protectedProcedure, router } from "../_core/trpc";
 import { getDb } from "../db";
 import { risks } from "../../drizzle/schema";
 import { eq } from "drizzle-orm";
@@ -9,6 +9,7 @@ export const risksRouter = router({
    * Create new risk
    */
   create: protectedProcedure
+    .use(checkRole(["supervisor", "manager"]))
     .input(
       z.object({
         code: z.string().min(1, "Code is required"),
@@ -96,6 +97,7 @@ export const risksRouter = router({
    * Update risk
    */
   update: protectedProcedure
+    .use(checkRole(["supervisor", "manager"]))
     .input(
       z.object({
         id: z.number(),
@@ -142,16 +144,19 @@ export const risksRouter = router({
   /**
    * Delete risk
    */
-  delete: protectedProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
-    const db = await getDb();
-    if (!db) throw new Error("Database not available");
+  delete: protectedProcedure
+    .use(checkRole(["supervisor", "manager"]))
+    .input(z.object({ id: z.number() }))
+    .mutation(async ({ input }) => {
+      const db = await getDb();
+      if (!db) throw new Error("Database not available");
 
-    try {
-      await db.delete(risks).where(eq(risks.id, input.id));
-      return { success: true };
-    } catch (error) {
-      console.error("[Risks] Delete error:", error);
-      throw new Error("Failed to delete risk");
-    }
-  }),
+      try {
+        await db.delete(risks).where(eq(risks.id, input.id));
+        return { success: true };
+      } catch (error) {
+        console.error("[Risks] Delete error:", error);
+        throw new Error("Failed to delete risk");
+      }
+    }),
 });

@@ -1,11 +1,13 @@
 import { z } from "zod";
-import { protectedProcedure, router } from "../_core/trpc";
+import { checkRole, protectedProcedure, router } from "../_core/trpc";
 import { getDb } from "../db";
 import { reports } from "../../drizzle/schema";
 import { eq, desc, and } from "drizzle-orm";
 
+const sm = protectedProcedure.use(checkRole(["supervisor", "manager"]));
+
 export const reportsRouter = router({
-  create: protectedProcedure
+  create: sm
     .input(
       z.object({
         title: z.string().min(1),
@@ -39,7 +41,7 @@ export const reportsRouter = router({
       }
     }),
 
-  list: protectedProcedure
+  list: sm
     .input(
       z.object({
         type: z.enum(["daily", "weekly", "monthly"]).optional(),
@@ -74,7 +76,7 @@ export const reportsRouter = router({
       }
     }),
 
-  getById: protectedProcedure
+  getById: sm
     .input(z.object({ id: z.number() }))
     .query(async ({ input }) => {
       try {
@@ -94,7 +96,7 @@ export const reportsRouter = router({
       }
     }),
 
-  updateContent: protectedProcedure
+  updateContent: sm
     .input(
       z.object({
         id: z.number(),
@@ -118,7 +120,7 @@ export const reportsRouter = router({
       }
     }),
 
-  submit: protectedProcedure
+  submit: sm
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input, ctx }) => {
       try {
@@ -141,7 +143,7 @@ export const reportsRouter = router({
       }
     }),
 
-  complete: protectedProcedure
+  complete: sm
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       try {
@@ -163,7 +165,7 @@ export const reportsRouter = router({
       }
     }),
 
-  delete: protectedProcedure
+  delete: sm
     .input(z.object({ id: z.number() }))
     .mutation(async ({ input }) => {
       try {

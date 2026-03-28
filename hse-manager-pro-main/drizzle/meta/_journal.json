@@ -29,6 +29,13 @@
       "when": 1774499570305,
       "tag": "0003_optimal_reavers",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1774500000000,
+      "tag": "0004_rbac_supervisor",
+      "breakpoints": true
     }
   ]
 }

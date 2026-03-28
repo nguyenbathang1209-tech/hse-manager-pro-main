@@ -1,14 +1,16 @@
 import { z } from "zod";
-import { protectedProcedure, router } from "../_core/trpc";
+import { checkRole, protectedProcedure, router } from "../_core/trpc";
 import { getDb } from "../db";
 import { dailyLogs } from "../../drizzle/schema";
 import { eq, and, desc } from "drizzle-orm";
+
+const sm = protectedProcedure.use(checkRole(["supervisor", "manager"]));
 
 export const dailyLogsRouter = router({
   /**
    * Create daily HSE log
    */
-  create: protectedProcedure
+  create: sm
     .input(
       z.object({
         date: z.date(),
@@ -55,7 +57,7 @@ export const dailyLogsRouter = router({
   /**
    * Get daily logs
    */
-  list: protectedProcedure
+  list: sm
     .input(z.object({
       limit: z.number().min(1).max(100).default(50),
       offset: z.number().min(0).default(0),
@@ -80,7 +82,7 @@ export const dailyLogsRouter = router({
   /**
    * Update daily log
    */
-  update: protectedProcedure
+  update: sm
     .input(
       z.object({
         id: z.number(),

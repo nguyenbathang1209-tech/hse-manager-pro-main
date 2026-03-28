@@ -1,14 +1,19 @@
 import { z } from "zod";
-import { protectedProcedure, router } from "../_core/trpc";
+import { checkRole, managerProcedure, protectedProcedure, router } from "../_core/trpc";
 import { getDb } from "../db";
 import { actions } from "../../drizzle/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, inArray } from "drizzle-orm";
+import { TRPCError } from "@trpc/server";
+import {
+  canUpdateAction,
+  getVisibleUserIdsForFilter,
+} from "../_core/rbac";
+
+const createRoles = ["supervisor", "manager"] as const;
 
 export const actionsRouter = router({
-  /**
-   * Create new action (CAPA)
-   */
   create: protectedProcedure
+    .use(checkRole(createRoles))
     .input(
       z.object({
         code: z.string().min(1, "Code is required"),
@@ -26,7 +31,7 @@ export const actionsRouter = router({
       if (!db) throw new Error("Database not available");
 
       try {
-        const result = await db.insert(actions).values({
+        await db.insert(actions).values({
           code: input.code,
           title: input.title,
           description: input.description,
@@ -39,11 +44,7 @@ export const actionsRouter = router({
           status: "open",
         });
 
-        const newAction = await db
-          .select()
-          .from(actions)
-          .where(eq(actions.code, input.code))
-          .limit(1);
+        const newAction = await db.select().from(actions).where(eq(actions.code, input.code)).limit(1);
 
         return newAction[0] || null;
       } catch (error) {
@@ -52,25 +53,22 @@ export const actionsRouter = router({
       }
     }),
 
-  /**
-   * Get all actions
-   */
   list: protectedProcedure.query(async ({ ctx }) => {
     const db = await getDb();
     if (!db) return [];
 
     try {
-      const result = await db.select().from(actions);
-      return result;
+      const teamIds = await getVisibleUserIdsForFilter(db, ctx.user);
+      if (teamIds === null) {
+        return db.select().from(actions);
+      }
+      return db.select().from(actions).where(inArray(actions.assignedTo, teamIds));
     } catch (error) {
       console.error("[Actions] List error:", error);
       return [];
     }
   }),
 
-  /**
-   * Get actions by source (incident, risk, etc.)
-   */
   listBySource: protectedProcedure
     .input(
       z.object({
@@ -78,41 +76,43 @@ export const actionsRouter = router({
         sourceId: z.number(),
       })
     )
-    .query(async ({ input }) => {
+    .query(async ({ input, ctx }) => {
       const db = await getDb();
       if (!db) return [];
 
       try {
-        const result = await db
+        const rows = await db
           .select()
           .from(actions)
           .where(and(eq(actions.source, input.source), eq(actions.sourceId, input.sourceId)));
-        return result;
+        const teamIds = await getVisibleUserIdsForFilter(db, ctx.user);
+        if (teamIds === null) return rows;
+        return rows.filter((a) => teamIds.includes(a.assignedTo));
       } catch (error) {
         console.error("[Actions] ListBySource error:", error);
         return [];
       }
     }),
 
-  /**
-   * Get action by ID
-   */
-  get: protectedProcedure.input(z.object({ id: z.number() })).query(async ({ input }) => {
+  get: protectedProcedure.input(z.object({ id: z.number() })).query(async ({ input, ctx }) => {
     const db = await getDb();
     if (!db) return null;
 
     try {
       const result = await db.select().from(actions).where(eq(actions.id, input.id)).limit(1);
-      return result[0] || null;
+      const row = result[0];
+      if (!row) return null;
+      const teamIds = await getVisibleUserIdsForFilter(db, ctx.user);
+      if (teamIds === null) return row;
+      if (teamIds.includes(row.assignedTo)) return row;
+      if (ctx.user.role === "supervisor" && row.assignedBy === ctx.user.id) return row;
+      return null;
     } catch (error) {
       console.error("[Actions] Get error:", error);
       return null;
     }
   }),
 
-  /**
-   * Update action
-   */
   update: protectedProcedure
     .input(
       z.object({
@@ -127,14 +127,29 @@ export const actionsRouter = router({
         verifiedBy: z.number().optional(),
       })
     )
-    .mutation(async ({ input }) => {
+    .mutation(async ({ input, ctx }) => {
       const db = await getDb();
       if (!db) throw new Error("Database not available");
 
+      const cur = await db.select().from(actions).where(eq(actions.id, input.id)).limit(1);
+      if (!cur[0]) throw new TRPCError({ code: "NOT_FOUND", message: "Action not found" });
+      const action = cur[0];
+
+      if (input.status === "closed") {
+        if (ctx.user.role !== "manager") {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Forbidden (10003)" });
+        }
+      } else {
+        const can = await canUpdateAction(db, ctx.user, action);
+        if (!can) {
+          throw new TRPCError({ code: "FORBIDDEN", message: "Forbidden (10003)" });
+        }
+      }
+
       try {
-        const updates: Record<string, any> = {};
+        const updates: Record<string, unknown> = {};
         if (input.title) updates.title = input.title;
-        if (input.description) updates.description = input.description;
+        if (input.description !== undefined) updates.description = input.description;
         if (input.status) updates.status = input.status;
         if (input.priority) updates.priority = input.priority;
         if (input.dueDate) updates.dueDate = input.dueDate;
@@ -152,10 +167,7 @@ export const actionsRouter = router({
       }
     }),
 
-  /**
-   * Check and update overdue actions with escalation
-   */
-  checkOverdue: protectedProcedure.mutation(async () => {
+  checkOverdue: managerProcedure.mutation(async () => {
     const db = await getDb();
     if (!db) throw new Error("Database not available");
 
@@ -165,45 +177,45 @@ export const actionsRouter = router({
       const threeDaysAgo = new Date(now.getTime() - 3 * 24 * 60 * 60 * 1000);
       const fiveDaysAgo = new Date(now.getTime() - 5 * 24 * 60 * 60 * 1000);
 
-      // Get open actions
       const openActions = await db.select().from(actions).where(eq(actions.status, "open"));
 
       let updatedCount = 0;
 
       for (const action of openActions) {
         if (action.dueDate < now && action.status !== "overdue") {
-          // Mark as overdue
-          await db.update(actions).set({
-            status: "overdue",
-            updatedAt: now,
-          }).where(eq(actions.id, action.id));
+          await db
+            .update(actions)
+            .set({
+              status: "overdue",
+              updatedAt: now,
+            })
+            .where(eq(actions.id, action.id));
           updatedCount++;
         }
 
-        // Escalation logic
         let escalationLevel = action.escalationLevel || 0;
         let lastEscalation = action.lastEscalation;
 
         if (action.dueDate < oneDayAgo && escalationLevel < 1) {
-          escalationLevel = 1; // Warning
+          escalationLevel = 1;
           lastEscalation = now;
-          // TODO: Send warning notification
         } else if (action.dueDate < threeDaysAgo && escalationLevel < 2) {
-          escalationLevel = 2; // Notify manager
+          escalationLevel = 2;
           lastEscalation = now;
-          // TODO: Notify manager
         } else if (action.dueDate < fiveDaysAgo && escalationLevel < 3) {
-          escalationLevel = 3; // Escalate
+          escalationLevel = 3;
           lastEscalation = now;
-          // TODO: Escalate action
         }
 
         if (escalationLevel !== action.escalationLevel) {
-          await db.update(actions).set({
-            escalationLevel,
-            lastEscalation,
-            updatedAt: now,
-          }).where(eq(actions.id, action.id));
+          await db
+            .update(actions)
+            .set({
+              escalationLevel,
+              lastEscalation,
+              updatedAt: now,
+            })
+            .where(eq(actions.id, action.id));
         }
       }
 
@@ -214,10 +226,7 @@ export const actionsRouter = router({
     }
   }),
 
-  /**
-   * Delete action
-   */
-  delete: protectedProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
+  delete: managerProcedure.input(z.object({ id: z.number() })).mutation(async ({ input }) => {
     const db = await getDb();
     if (!db) throw new Error("Database not available");
 
@@ -230,45 +239,30 @@ export const actionsRouter = router({
     }
   }),
 
-  /**
-   * Get overdue actions
-   */
   getOverdue: protectedProcedure.query(async ({ ctx }) => {
     const db = await getDb();
     if (!db) return [];
 
     try {
       const now = new Date();
-      const result = await db
-        .select()
-        .from(actions)
-        .where(
-          and(
-            eq(actions.status, "open"),
-            // dueDate is before now
-          )
-        );
-
-      // Filter in memory for overdue (since SQL comparison might be tricky with dates)
-      return result.filter((action: any) => new Date(action.dueDate) < now);
+      const teamIds = await getVisibleUserIdsForFilter(db, ctx.user);
+      let rows = await db.select().from(actions).where(eq(actions.status, "open"));
+      if (teamIds !== null) {
+        rows = rows.filter((a) => teamIds.includes(a.assignedTo));
+      }
+      return rows.filter((action) => new Date(action.dueDate) < now);
     } catch (error) {
       console.error("[Actions] GetOverdue error:", error);
       return [];
     }
   }),
 
-  /**
-   * Get actions assigned to current user
-   */
   getMyActions: protectedProcedure.query(async ({ ctx }) => {
     const db = await getDb();
     if (!db) return [];
 
     try {
-      const result = await db
-        .select()
-        .from(actions)
-        .where(eq(actions.assignedTo, ctx.user.id));
+      const result = await db.select().from(actions).where(eq(actions.assignedTo, ctx.user.id));
       return result;
     } catch (error) {
       console.error("[Actions] GetMyActions error:", error);
@@ -276,30 +270,27 @@ export const actionsRouter = router({
     }
   }),
 
-  /**
-   * Mark action as in progress
-   */
-  startAction: protectedProcedure
-    .input(z.object({ id: z.number() }))
-    .mutation(async ({ input }) => {
-      const db = await getDb();
-      if (!db) throw new Error("Database not available");
+  startAction: protectedProcedure.input(z.object({ id: z.number() })).mutation(async ({ input, ctx }) => {
+    const db = await getDb();
+    if (!db) throw new Error("Database not available");
 
-      try {
-        await db.update(actions).set({ status: "in_progress" }).where(eq(actions.id, input.id));
+    const cur = await db.select().from(actions).where(eq(actions.id, input.id)).limit(1);
+    if (!cur[0]) throw new TRPCError({ code: "NOT_FOUND" });
+    const can = await canUpdateAction(db, ctx.user, cur[0]);
+    if (!can) throw new TRPCError({ code: "FORBIDDEN", message: "Forbidden (10003)" });
 
-        const updated = await db.select().from(actions).where(eq(actions.id, input.id)).limit(1);
-        return updated[0] || null;
-      } catch (error) {
-        console.error("[Actions] StartAction error:", error);
-        throw new Error("Failed to start action");
-      }
-    }),
+    try {
+      await db.update(actions).set({ status: "in_progress" }).where(eq(actions.id, input.id));
 
-  /**
-   * Complete action with verification
-   */
-  completeAction: protectedProcedure
+      const updated = await db.select().from(actions).where(eq(actions.id, input.id)).limit(1);
+      return updated[0] || null;
+    } catch (error) {
+      console.error("[Actions] StartAction error:", error);
+      throw new Error("Failed to start action");
+    }
+  }),
+
+  completeAction: managerProcedure
     .input(
       z.object({
         id: z.number(),
